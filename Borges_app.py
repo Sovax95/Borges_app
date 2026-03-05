@@ -1,102 +1,81 @@
 import streamlit as st
 import yfinance as yf
 import pandas as pd
-import numpy as np
-from datetime import datetime, timedelta
 
-# -------- Configurações da Interface --------
 st.set_page_config(page_title="InfraHeat 2.0 | Radar Macro", layout="wide", page_icon="🐺")
-st.title("📡 InfraHeat 2.0: Rastreador Institucional")
-st.markdown("**Lei de Operação:** Explorar, Extrair, Arrecadar.")
+st.title("📡 InfraHeat 2.0: Rastreador Institucional (Modo Resiliente)")
 
-# -------- Parâmetros de Extração --------
-st.sidebar.header("Módulo de Controle")
-days = st.sidebar.slider("Dias de Rastreio (Exploração):", 30, 180, 90)
+days = st.sidebar.slider("Dias de Rastreio:", 30, 180, 90)
 ticker_etf = st.sidebar.text_input("Ticker do ETF (Baleia):", "IBIT")
 
-W_ENERGY, W_SILICON, W_DATA = 0.35, 0.40, 0.25
+# -------- Extração Ativo por Ativo (Prova de Falhas) --------
+df = pd.DataFrame()
 
-def zscore(series):
-    return (series - series.mean()) / (series.std() if series.std() != 0 else 1)
-
-# -------- Extração Furtiva (Bypass Anti-Bot) --------
-@st.cache_data(ttl=3600)
-def fetch_stealth_data(days_limit, etf_ticker):
-    end = datetime.today()
-    start = end - timedelta(days=days_limit)
+with st.spinner('Extraindo blocos isolados...'):
+    ativos = {'BTC': 'BTC-USD', 'Energy': 'ETH-USD', 'Silicon': 'RNDR-USD', 'Data': 'FIL-USD'}
     
-    # Cria uma fundação sólida de datas
-    date_range = pd.date_range(start=start, end=end, freq='D')
-    df_main = pd.DataFrame(index=date_range)
-    
-    symbols = {'BTC': 'BTC-USD', 'Energy': 'ETH-USD', 'Silicon': 'RNDR-USD', 'Data': 'FIL-USD'}
-    
-    # Infiltração 1: Cripto
-    for name, sym in symbols.items():
+    # Extrai o Custo Base
+    for nome, ticker in ativos.items():
         try:
-            t = yf.Ticker(sym)
-            hist = t.history(start=start, end=end)
-            if not hist.empty:
-                hist.index = hist.index.tz_localize(None).normalize()
-                hist = hist[~hist.index.duplicated()]
-                df_main[name] = hist['Close']
-        except Exception:
-            pass # Se der erro em um, ignora e segue a extração
-            
-    # Infiltração 2: ETF de Wall Street
+            dados = yf.download(ticker, period="200d", progress=False)
+            if not dados.empty:
+                serie = dados['Close'].squeeze()
+                serie.index = pd.to_datetime(serie.index).tz_localize(None).normalize()
+                df[nome] = serie[~serie.index.duplicated()]
+        except:
+            st.warning(f"Falha ao extrair {nome}. O radar tentará compensar.")
+
+    # Extrai o ETF separadamente
     try:
-        t_etf = yf.Ticker(etf_ticker)
-        hist_etf = t_etf.history(start=start, end=end)
-        if not hist_etf.empty:
-            hist_etf.index = hist_etf.index.tz_localize(None).normalize()
-            hist_etf = hist_etf[~hist_etf.index.duplicated()]
-            df_main[etf_ticker] = hist_etf['Volume']
-    except Exception:
-        pass
+        dados_etf = yf.download(ticker_etf, period="200d", progress=False)
+        if not dados_etf.empty:
+            serie_etf = dados_etf['Volume'].squeeze()
+            serie_etf.index = pd.to_datetime(serie_etf.index).tz_localize(None).normalize()
+            df['Whale_Vol'] = serie_etf[~serie_etf.index.duplicated()]
+    except:
+        st.warning(f"Falha ao extrair ETF {ticker_etf}. Wall Street bloqueou a porta.")
 
-    return df_main
+# -------- Reparo Tático (Sem Granada) --------
+# Em vez de dropna() apagar tudo, ffill e bfill preenchem os buracos com dados reais
+df = df.ffill().bfill()
+df = df.tail(days)
 
-# -------- Processamento Tático --------
-with st.spinner('Infiltrando servidores institucionais...'):
-    df = fetch_stealth_data(days, ticker_etf)
-
-# Repara o banco de dados (Cobre os finais de semana e buracos da API)
-df.ffill(inplace=True)
-df.bfill(inplace=True)
-df.dropna(inplace=True)
-
-if df.empty or 'BTC' not in df.columns or ticker_etf not in df.columns:
-    st.error("O bloqueio persiste. Wall Street cortou o sinal do IP da nuvem temporariamente.")
-    st.info("Tática Alternativa: Execute este script localmente no seu computador, o seu IP do Brasil não está bloqueado.")
+if df.empty or 'BTC' not in df.columns:
+    st.error("Falha Crítica Total. O Yahoo Finance cortou a conexão do seu IP.")
 else:
-    # Motor Matemático
-    df['z_Energy'] = zscore(df['Energy'])
-    df['z_Silicon'] = zscore(df['Silicon'])
-    df['z_Data'] = zscore(df['Data'])
+    # -------- O Motor Matemático --------
+    def zscore(s): return (s - s.mean()) / (s.std() if s.std() != 0 else 1)
 
-    df['InfraHeat_Cost'] = (W_ENERGY * df['z_Energy']) + (W_SILICON * df['z_Silicon']) + (W_DATA * df['z_Data'])
+    # Garante que os custos existam antes de calcular
+    for col in ['Energy', 'Silicon', 'Data']:
+        if col not in df.columns: df[col] = 0
 
-    df['ETF_Vol_MA7'] = df[ticker_etf].rolling(window=7).mean()
-    df['Whale_Activity'] = df[ticker_etf] / (df['ETF_Vol_MA7'].replace(0, 1))
+    df['Infra_Cost'] = (0.35 * zscore(df['Energy'])) + (0.40 * zscore(df['Silicon'])) + (0.25 * zscore(df['Data']))
+    
+    if 'Whale_Vol' in df.columns:
+        df['Vol_MA7'] = df['Whale_Vol'].rolling(7).mean()
+        df['Whale_Activity'] = df['Whale_Vol'] / df['Vol_MA7'].replace(0, 1)
+    else:
+        df['Whale_Activity'] = 1.0 # Silêncio forçado se não tiver dados da baleia
 
     # -------- Painel de Arrecadação --------
     st.subheader("Painel de Visão Simultânea")
 
     col1, col2, col3 = st.columns(3)
     col1.metric("Preço BTC (USDT)", f"${df['BTC'].iloc[-1]:.2f}")
-    col2.metric("Pressão de Custo (Infra)", f"{df['InfraHeat_Cost'].iloc[-1]:.2f}")
+    col2.metric("Pressão de Custo (Infra)", f"{df['Infra_Cost'].iloc[-1]:.2f}")
     
-    whale_status = df['Whale_Activity'].iloc[-1]
-    col3.metric("Anomalia de Baleia (IBIT)", f"{whale_status:.2f}x", 
-                delta="ALERTA DE INJEÇÃO" if whale_status > 1.5 else "Silêncio Operacional", 
-                delta_color="inverse" if whale_status > 1.5 else "off")
+    whale = df['Whale_Activity'].iloc[-1]
+    col3.metric("Anomalia de Baleia (IBIT)", f"{whale:.2f}x", 
+                delta="ALERTA DE INJEÇÃO" if whale > 1.5 else "Silêncio Operacional", 
+                delta_color="inverse" if whale > 1.5 else "off")
 
     st.markdown("---")
     st.write("**Preço do Ativo Alvo (BTC)**")
     st.line_chart(df['BTC'], color="#F7931A")
 
     st.write("**Termômetro de Custo (InfraHeat Original)**")
-    st.line_chart(df['InfraHeat_Cost'], color="#FF4B4B")
+    st.line_chart(df['Infra_Cost'], color="#FF4B4B")
 
-    st.write(f"**Atividade Institucional ({ticker_etf} Multiplicador de Volume)**")
+    st.write("**Atividade Institucional (Multiplicador de Volume IBIT)**")
     st.bar_chart(df['Whale_Activity'], color="#1f77b4")
