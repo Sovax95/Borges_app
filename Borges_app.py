@@ -19,46 +19,55 @@ W_ENERGY, W_SILICON, W_DATA = 0.35, 0.40, 0.25
 def zscore(series):
     return (series - series.mean()) / (series.std() if series.std() != 0 else 1)
 
-# -------- Extração Unificada e Blindada --------
+# -------- Extração Furtiva (Bypass Anti-Bot) --------
 @st.cache_data(ttl=3600)
-def fetch_all_data(days_limit, etf_ticker):
+def fetch_stealth_data(days_limit, etf_ticker):
     end = datetime.today()
     start = end - timedelta(days=days_limit)
     
+    # Cria uma fundação sólida de datas
+    date_range = pd.date_range(start=start, end=end, freq='D')
+    df_main = pd.DataFrame(index=date_range)
+    
     symbols = {'BTC': 'BTC-USD', 'Energy': 'ETH-USD', 'Silicon': 'RNDR-USD', 'Data': 'FIL-USD'}
-    data_dict = {}
     
-    # Extrai Cripto
+    # Infiltração 1: Cripto
     for name, sym in symbols.items():
-        df = yf.download(sym, start=start, end=end, progress=False)
-        series = df['Close'].squeeze() if isinstance(df['Close'], pd.DataFrame) else df['Close']
-        # BLINDAGEM: Zera horas, minutos e fusos. Foca só no DIA exato.
-        series.index = pd.to_datetime(series.index).tz_localize(None).normalize()
-        series = series[~series.index.duplicated(keep='last')]
-        data_dict[name] = series
-        
-    df_main = pd.DataFrame(data_dict)
-    
-    # Extrai Wall Street
-    df_etf = yf.download(etf_ticker, start=start, end=end, progress=False)
-    etf_vol = df_etf['Volume'].squeeze() if isinstance(df_etf['Volume'], pd.DataFrame) else df_etf['Volume']
-    # BLINDAGEM: Mesma coisa para o ETF.
-    etf_vol.index = pd.to_datetime(etf_vol.index).tz_localize(None).normalize()
-    etf_vol = etf_vol[~etf_vol.index.duplicated(keep='last')]
-    
-    df_final = df_main.join(etf_vol.rename(etf_ticker), how='left')
-    return df_final
+        try:
+            t = yf.Ticker(sym)
+            hist = t.history(start=start, end=end)
+            if not hist.empty:
+                hist.index = hist.index.tz_localize(None).normalize()
+                hist = hist[~hist.index.duplicated()]
+                df_main[name] = hist['Close']
+        except Exception:
+            pass # Se der erro em um, ignora e segue a extração
+            
+    # Infiltração 2: ETF de Wall Street
+    try:
+        t_etf = yf.Ticker(etf_ticker)
+        hist_etf = t_etf.history(start=start, end=end)
+        if not hist_etf.empty:
+            hist_etf.index = hist_etf.index.tz_localize(None).normalize()
+            hist_etf = hist_etf[~hist_etf.index.duplicated()]
+            df_main[etf_ticker] = hist_etf['Volume']
+    except Exception:
+        pass
+
+    return df_main
 
 # -------- Processamento Tático --------
-with st.spinner('Forçando a porta traseira de Wall Street...'):
-    df = fetch_all_data(days, ticker_etf)
+with st.spinner('Infiltrando servidores institucionais...'):
+    df = fetch_stealth_data(days, ticker_etf)
 
-# Tática de Sobrevivência de Dados: preenche finais de semana e buracos
-df[ticker_etf] = df[ticker_etf].ffill().bfill() # ffill joga pra frente, bfill garante o início
-df.dropna(inplace=True) # Agora é seguro
+# Repara o banco de dados (Cobre os finais de semana e buracos da API)
+df.ffill(inplace=True)
+df.bfill(inplace=True)
+df.dropna(inplace=True)
 
-if df.empty:
-    st.error("Falha na varredura. A máquina secou o banco de dados. Verifique a API do Yahoo Finance.")
+if df.empty or 'BTC' not in df.columns or ticker_etf not in df.columns:
+    st.error("O bloqueio persiste. Wall Street cortou o sinal do IP da nuvem temporariamente.")
+    st.info("Tática Alternativa: Execute este script localmente no seu computador, o seu IP do Brasil não está bloqueado.")
 else:
     # Motor Matemático
     df['z_Energy'] = zscore(df['Energy'])
@@ -77,10 +86,9 @@ else:
     col1.metric("Preço BTC (USDT)", f"${df['BTC'].iloc[-1]:.2f}")
     col2.metric("Pressão de Custo (Infra)", f"{df['InfraHeat_Cost'].iloc[-1]:.2f}")
     
-    # Pega o último dado limpo
     whale_status = df['Whale_Activity'].iloc[-1]
     col3.metric("Anomalia de Baleia (IBIT)", f"{whale_status:.2f}x", 
-                delta="ALERTA DE INJEÇÃO" if whale_status > 1.5 else "Silêncio", 
+                delta="ALERTA DE INJEÇÃO" if whale_status > 1.5 else "Silêncio Operacional", 
                 delta_color="inverse" if whale_status > 1.5 else "off")
 
     st.markdown("---")
