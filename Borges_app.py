@@ -12,7 +12,7 @@ ticker_etf = st.sidebar.text_input("Ticker do ETF (Baleia):", "IBIT")
 df = pd.DataFrame()
 
 with st.spinner('Extraindo blocos isolados...'):
-    ativos = {'BTC': 'BTC-USD', 'Energy': 'ETH-USD', 'Silicon': 'RNDR-USD', 'Data': 'FIL-USD'}
+    ativos = {'BTC': 'BTC-USD', 'Energy': 'ETH-USD', 'Silicon': 'RENDER-USD', 'Data': 'FIL-USD'}
     
     # Extrai o Custo Base
     for nome, ticker in ativos.items():
