@@ -44,13 +44,13 @@ def _ultimo(s):
 
 # ---------- fontes externas ----------
 def hashrate():
-    """Hashrate do Bitcoin (mempool.space), diário."""
+    """Hashrate do Bitcoin (mempool.space), diário, em EH/s."""
     j = _get("https://mempool.space/api/v1/mining/hashrate/6m")
     try:
         h = j["hashrates"]
-        s = pd.Series([x["avgHashrate"] for x in h],
+        s = pd.Series([float(x["avgHashrate"]) / 1e18 for x in h],
                       index=pd.to_datetime([x["timestamp"] for x in h], unit="s"))
-        return _limpar(s)
+        return _limpar(s).astype("float64")
     except Exception:
         return None
 
@@ -123,6 +123,9 @@ def montar(etfs):
     else:
         df["Funding"] = np.nan
         aviso.append("Funding")
+
+    # Garante que tudo seja numérico (evita erro de conversão no Streamlit)
+    df = df.apply(pd.to_numeric, errors="coerce").astype("float64")
     return df, aviso
 
 
